@@ -3,25 +3,88 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>ПОДХОД</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #17212b); }
+    p { line-height: 1.5; white-space: pre-line; }
+    button { padding: 14px; font: inherit; background: var(--tg-theme-button-color, #246bce); color: var(--tg-theme-button-text-color, #fff); border: 0; border-radius: 8px; }
+    button:disabled { opacity: .5; }
+  </style>
 </head>
 <body>
   <h1>ПОДХОД</h1>
-  <p>Проверка системы v0.4</p>
-  <p id="status">Проверка Telegram...</p>
-
+  <p>Проверка системы v0.5</p>
+  <p id="status" role="status" aria-live="polite">Проверяем вход…</p>
+  <button id="test" hidden>Проверить запись и чтение</button>
   <script>
+    const endpoint = 'https://script.google.com/macros/s/AKfycbz2VRN1_dAQutdfjUUilTM3sRKPxLQn4zDOVi1VNmXJinPwHjr6suHdhamNJ1VwaWe8aQ/exec';
     const tg = window.Telegram?.WebApp;
     const status = document.getElementById('status');
+    const test = document.getElementById('test');
+    const messages = {
+      DENIED: 'Доступ запрещён сервером.',
+      EXPIRED: 'Вход устарел. Закрой приложение и открой заново.',
+      STORAGE_ERROR: 'Сервер не подтвердил запись и чтение.',
+      BAD_REQUEST: 'Сервер отклонил запрос.'
+    };
 
-    if (tg && tg.initData) {
+    async function request(action) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+          body: JSON.stringify({action, initData: tg.initData}),
+          credentials: 'omit',
+          redirect: 'follow',
+          cache: 'no-store',
+          signal: controller.signal
+        });
+        if (!response.ok) throw new Error('HTTP');
+        const result = await response.json();
+        if (result.version !== '0.5' && result.ok) throw new Error('VERSION');
+        return result;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function authorize() {
+      if (!tg?.initData) {
+        status.textContent = 'Открой приложение кнопкой «Открыть ПОДХОД» в Telegram.';
+        return;
+      }
       tg.ready();
       tg.expand();
-      status.textContent = 'Данные Telegram получены!';
-    } else {
-      status.textContent = 'Данные Telegram не получены.';
+      try {
+        const result = await request('authorize');
+        status.textContent = result.ok
+          ? 'Авторизация подтверждена сервером.\nТеперь проверь запись и чтение вымышленной тренировки.'
+          : messages[result.code] || 'Не удалось подтвердить вход.';
+        test.hidden = !result.ok;
+      } catch (error) {
+        status.textContent = 'Нет подтверждённого ответа сервера. Возможна ошибка сети, CORS или перенаправления.\nЗакрой приложение и повтори запуск.';
+      }
     }
+
+    test.addEventListener('click', async () => {
+      test.disabled = true;
+      status.textContent = 'Записываем и читаем вымышленную тренировку…';
+      try {
+        const result = await request('testStorage');
+        status.textContent = result.ok && result.storage === 'verified'
+          ? 'Авторизация подтверждена.\nЗапись и чтение в базе подтверждены.\nТестовая строка находится на листе «ПОДХОД — диагностика».'
+          : messages[result.code] || 'Проверка базы не подтверждена.';
+      } catch (error) {
+        status.textContent = 'Ответ сервера не получен. Результат записи неизвестен. Проверку можно повторить.';
+      } finally {
+        test.disabled = false;
+      }
+    });
+    authorize();
   </script>
 </body>
 </html>
